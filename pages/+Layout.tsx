@@ -6,6 +6,7 @@ import type { MantineThemeOverride } from "@mantine/core";
 import { AppShell, Burger, createTheme, Group, Image, MantineProvider } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { Link } from "../components/Link";
+import { animalStore } from "../server/storage";
 
 const theme: MantineThemeOverride = createTheme({
   /** Put your mantine theme override here */
@@ -31,9 +32,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </Group>
         </AppShell.Header>
         <AppShell.Navbar p="md">
-          <Link href="/" label="Welcome" />
-          <Link href="/todo" label="Todo" />
-          <Link href="/star-wars" label="Data Fetching" />
+          <Link href="/" label="Overview" />
+          {animalStore.map((animal, index) => (
+            <Link key={index} href={`/${animal}`} label={animal} />
+          ))}
         </AppShell.Navbar>
         <AppShell.Main> {children} </AppShell.Main>
       </AppShell>

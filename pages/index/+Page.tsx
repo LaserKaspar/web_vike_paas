@@ -1,16 +1,10 @@
-import { Counter } from "./Counter.js";
+import { Link } from "../../components/Link";
 
 export default function Page() {
-  return (
-    <>
-      <h1>My Vike app</h1>
-      <p>This page is:</p>
-      <ul>
-        <li>Rendered to HTML.</li>
-        <li>
-          Interactive. <Counter />
-        </li>
-      </ul>
-    </>
-  );
+    return (
+        <>
+            <h1>Research prject</h1>
+            <p>Our goal is to undersand animals better</p>
+        </>
+    );
 }
