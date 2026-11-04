@@ -1,4 +1,4 @@
-import type { Data } from "./+data";
+import type { Data } from "./+data.server";
 import { useState } from "react";
 import { useData } from "vike-react/useData";
 import { ChatMessage, SendMessage } from "../../types/types";
@@ -15,7 +15,8 @@ export function ChatInterface() {
                 ))}
             </ul>
             <div>
-                <form
+                <form method="POST"
+                    action="/api/message/send"
                     onSubmit={async (ev) => {
                         ev.preventDefault();
 

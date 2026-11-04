@@ -1,6 +1,6 @@
 import { enhance, type UniversalHandler } from "@universal-middleware/core";
 import type { ChatMessage, SendMessage } from "../types/types";
-import { getMessages } from "./storage";
+import { getMessages } from "./storage.server";
 
 // Note: You can directly define a server middleware instead of defining a Universal Middleware. (You can remove @universal-middleware/* — Vike's scaffolder uses it only to simplify its internal logic, see https://github.com/vikejs/vike/discussions/3116)
 export const getMessagesHandler: UniversalHandler<Universal.Context & object> = enhance(
@@ -15,7 +15,7 @@ export const getMessagesHandler: UniversalHandler<Universal.Context & object> = 
             });
         }
 
-        const chatHistory = getMessages(room);
+        const chatHistory = await getMessages(room);
 
         return new Response(JSON.stringify({ chatHistory }), {
             status: 200,

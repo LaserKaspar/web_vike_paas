@@ -1,5 +1,5 @@
 import { useData } from "vike-react/useData";
-import type { Data } from "./+data";
+import type { Data } from "./+data.server";
 import { ChatInterface } from "./ChatInterface";
 
 export default function Page() {
