@@ -21,9 +21,20 @@
       register: imported_images
       changed_when: false
 
-    - name: Import the app image into containerd
-      ansible.builtin.command: ctr -n k8s.io images import /opt/nerds/nerds-wildlife.tar.gz
+    - name: Decompress the image archive for containerd
+      ansible.builtin.shell: gzip -dc /opt/nerds/nerds-wildlife.tar.gz > /opt/nerds/nerds-wildlife.tar
+      args:
+        creates: /opt/nerds/nerds-wildlife.tar
       when: "'nerds-wildlife:task1' not in imported_images.stdout"
+
+    - name: Import the app image into containerd
+      ansible.builtin.command: ctr -n k8s.io images import /opt/nerds/nerds-wildlife.tar
+      when: "'nerds-wildlife:task1' not in imported_images.stdout"
+
+    - name: Remove the temporary uncompressed image archive
+      ansible.builtin.file:
+        path: /opt/nerds/nerds-wildlife.tar
+        state: absent
 
 - name: Deploy both wildlife apps to Kubernetes
   hosts: nerds-k8s-cp1
