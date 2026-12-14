@@ -1,0 +1,132 @@
+---
+- name: Clone and customize the Task 1-3 virtual machines
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+  vars:
+    state_dir: /root/nerds/state
+    vms:
+      - { id: 102, name: nerds-docs, template: 105, cores: 1, memory: 1024, tags: docs }
+      - { id: 103, name: nerds-database, template: 106, cores: 2, memory: 2048, tags: database }
+      - { id: 104, name: nerds-traefik, template: 106, cores: 1, memory: 1024, tags: traefik }
+      - { id: 107, name: nerds-docker-107, template: 106, cores: 2, memory: 2048, tags: "task1;docker;worker" }
+      - { id: 108, name: nerds-docker-108, template: 106, cores: 2, memory: 2048, tags: "task1;docker;worker" }
+      - { id: 109, name: nerds-docker-109, template: 106, cores: 2, memory: 2048, tags: "task1;docker;worker" }
+      - { id: 110, name: nerds-podman-110, template: 105, cores: 2, memory: 2048, tags: "task2;podman;worker" }
+      - { id: 111, name: nerds-podman-111, template: 105, cores: 2, memory: 2048, tags: "task2;podman;worker" }
+      - { id: 112, name: nerds-podman-112, template: 105, cores: 2, memory: 2048, tags: "task2;podman;worker" }
+      - { id: 113, name: nerds-k8s-cp1, template: 105, cores: 2, memory: 2048, tags: "task3;k8s;control-plane" }
+      - { id: 114, name: nerds-k8s-w1, template: 105, cores: 2, memory: 1536, tags: "task3;k8s;worker" }
+      - { id: 115, name: nerds-k8s-w2, template: 105, cores: 2, memory: 1536, tags: "task3;k8s;worker" }
+      - { id: 116, name: nerds-k8s-w3, template: 105, cores: 2, memory: 1536, tags: "task3;k8s;worker" }
+      - { id: 117, name: nerds-k8s-cp2, template: 105, cores: 2, memory: 2048, tags: "task3;k8s;control-plane" }
+
+  tasks:
+    - name: Check base templates
+      ansible.builtin.command: "qm config {{ item }}"
+      loop:
+        - 101
+        - 105
+        - 106
+      changed_when: false
+
+    - name: Create private VM state directory
+      ansible.builtin.file:
+        path: "{{ state_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Check target VM status
+      ansible.builtin.command: "qm status {{ item.id }}"
+      loop: "{{ vms }}"
+      register: vm_status
+      changed_when: false
+      failed_when: false
+
+    - name: Refuse to modify an existing running VM
+      ansible.builtin.assert:
+        that:
+          - 'item.rc != 0 or item.stdout == "status: stopped"'
+        fail_msg: "VM {{ item.item.id }} is running; stop it before provisioning."
+      loop: "{{ vm_status.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Clone missing VMs
+      ansible.builtin.command:
+        argv:
+          - qm
+          - clone
+          - "{{ item.item.template | string }}"
+          - "{{ item.item.id | string }}"
+          - --full
+          - "0"
+          - --name
+          - "{{ item.item.name }}"
+      loop: "{{ vm_status.results }}"
+      when: item.rc != 0
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Configure VM resources and isolated bridge
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "{{ item.id | string }}"
+          - --name
+          - "{{ item.name }}"
+          - --cores
+          - "{{ item.cores | string }}"
+          - --memory
+          - "{{ item.memory | string }}"
+          - --net0
+          - virtio,bridge=vmbr1,firewall=0
+          - --agent
+          - enabled=1
+          - --onboot
+          - "0"
+          - --tags
+          - "{{ item.tags }}"
+      loop: "{{ vms }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Render per-VM network customization scripts
+      ansible.builtin.template:
+        src: guest-network.sh.j2
+        dest: "{{ state_dir }}/guest-network-{{ item.id }}.sh"
+        mode: "0700"
+      vars:
+        vm_ip: "10.10.10.{{ item.id }}"
+      loop: "{{ vms }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Customize clones with static IPs, SSH access, and unique machine IDs
+      ansible.builtin.command:
+        argv:
+          - virt-customize
+          - -a
+          - "/dev/pve/vm-{{ item.id }}-disk-0"
+          - --hostname
+          - "{{ item.name }}"
+          - --ssh-inject
+          - root:file:/root/.ssh/nerds-workers.pub
+          - --run
+          - "{{ state_dir }}/guest-network-{{ item.id }}.sh"
+      args:
+        creates: "{{ state_dir }}/customized-{{ item.id }}"
+      loop: "{{ vms }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Record customized VMs
+      ansible.builtin.file:
+        path: "{{ state_dir }}/customized-{{ item.id }}"
+        state: touch
+        mode: "0600"
+      loop: "{{ vms }}"
+      loop_control:
+        label: "{{ item.name }}"

@@ -1,22 +1,21 @@
-// db.ts
 import { Pool } from "pg";
 
 export const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     max: 10,
 });
-console.log("[db] pool created", typeof pool.query);
 
 const SCHEMA = `
-    CREATE TABLE IF NOT EXISTS messages (
+    CREATE TABLE IF NOT EXISTS observations (
         id          BIGSERIAL PRIMARY KEY,
-        room        TEXT        NOT NULL,
-        sender      TEXT        NOT NULL,
-        date        TIMESTAMPTZ NOT NULL,
-        message     TEXT        NOT NULL
+        kind        TEXT        NOT NULL CHECK (kind IN ('land', 'sea')),
+        animal      TEXT        NOT NULL,
+        stream_url  TEXT        NOT NULL,
+        observed_at TIMESTAMPTZ NOT NULL
     );
 
-    CREATE INDEX IF NOT EXISTS idx_messages_room_id ON messages (room, id);
+    CREATE INDEX IF NOT EXISTS idx_observations_kind_time
+        ON observations (kind, observed_at DESC, id DESC);
 `;
 
 export async function initDb(): Promise<void> {
@@ -29,7 +28,9 @@ export async function initDb(): Promise<void> {
         await client.query(SCHEMA);
         await client.query("COMMIT");
     } catch (err) {
-        await client.query("ROLLBACK");
+        await client.query("ROLLBACK").catch((rollbackError: unknown) => {
+            console.error("[db] schema rollback failed", rollbackError);
+        });
         throw err;
     } finally {
         client.release();

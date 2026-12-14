@@ -1,0 +1,142 @@
+---
+- name: Install MetalLB, ingress-nginx, and metrics-server
+  hosts: nerds-k8s-cp1
+  gather_facts: false
+  become: true
+  vars:
+    k8s_dir: /root/nerds/kubernetes
+
+  tasks:
+    - name: Create Kubernetes manifest directory
+      ansible.builtin.file:
+        path: "{{ k8s_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Download MetalLB native manifest
+      ansible.builtin.get_url:
+        url: https://raw.githubusercontent.com/metallb/metallb/v0.14.9/config/manifests/metallb-native.yaml
+        dest: "{{ k8s_dir }}/metallb-native.yaml"
+        mode: "0600"
+
+    - name: Install MetalLB
+      ansible.builtin.command: kubectl apply -f "{{ k8s_dir }}/metallb-native.yaml"
+      register: metallb_apply
+      changed_when: "'created' in metallb_apply.stdout or 'configured' in metallb_apply.stdout"
+
+    - name: Wait for MetalLB controller
+      ansible.builtin.command: kubectl rollout status deployment/controller -n metallb-system --timeout=180s
+      changed_when: false
+
+    - name: Install the NERDS MetalLB address pool
+      ansible.builtin.copy:
+        src: ../kubernetes/metallb-pool.yml
+        dest: "{{ k8s_dir }}/metallb-pool.yml"
+        mode: "0600"
+
+    - name: Apply the MetalLB address pool
+      ansible.builtin.command: kubectl apply -f "{{ k8s_dir }}/metallb-pool.yml"
+      register: pool_apply
+      changed_when: "'created' in pool_apply.stdout or 'configured' in pool_apply.stdout"
+
+    - name: Read current Helm release metadata
+      ansible.builtin.uri:
+        url: https://api.github.com/repos/helm/helm/releases/latest
+        return_content: true
+        status_code: 200
+      register: helm_release
+      changed_when: false
+
+    - name: Download Helm
+      ansible.builtin.get_url:
+        url: "https://get.helm.sh/helm-{{ helm_release.json.tag_name }}-linux-amd64.tar.gz"
+        dest: /tmp/helm-linux-amd64.tar.gz
+        mode: "0600"
+
+    - name: Extract Helm
+      ansible.builtin.unarchive:
+        src: /tmp/helm-linux-amd64.tar.gz
+        dest: /tmp
+        remote_src: true
+        creates: /tmp/linux-amd64/helm
+
+    - name: Install Helm
+      ansible.builtin.copy:
+        src: /tmp/linux-amd64/helm
+        dest: /usr/local/bin/helm
+        remote_src: true
+        mode: "0755"
+
+    - name: Install ingress-nginx with a MetalLB service
+      ansible.builtin.command:
+        argv:
+          - helm
+          - upgrade
+          - --install
+          - ingress-nginx
+          - ingress-nginx
+          - --repo
+          - https://kubernetes.github.io/ingress-nginx
+          - --namespace
+          - ingress-nginx
+          - --create-namespace
+          - --set
+          - controller.service.type=LoadBalancer
+          - --wait
+          - --timeout
+          - 5m
+      register: ingress_install
+      changed_when: "'has been upgraded' in ingress_install.stdout or 'has been installed' in ingress_install.stdout"
+
+    - name: Wait for ingress-nginx load balancer address
+      ansible.builtin.shell: |
+        set -eu
+        for attempt in $(seq 1 60); do
+          address="$(kubectl get service ingress-nginx-controller -n ingress-nginx -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
+          if [ "$address" = "10.10.10.120" ]; then
+            exit 0
+          fi
+          sleep 5
+        done
+        echo "MetalLB did not assign 10.10.10.120 to ingress-nginx-controller" >&2
+        exit 1
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+    - name: Download metrics-server manifest
+      ansible.builtin.get_url:
+        url: https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+        dest: "{{ k8s_dir }}/metrics-server.yaml"
+        mode: "0600"
+
+    - name: Install metrics-server
+      ansible.builtin.command: kubectl apply -f "{{ k8s_dir }}/metrics-server.yaml"
+      register: metrics_apply
+      changed_when: "'created' in metrics_apply.stdout or 'configured' in metrics_apply.stdout"
+
+    - name: Enable metrics-server access to kubelet self-signed certificates
+      ansible.builtin.shell: |
+        set -eu
+        current="$(kubectl get deployment metrics-server -n kube-system -o jsonpath='{.spec.template.spec.containers[0].args}')"
+        case "$current" in
+          *--kubelet-insecure-tls*) echo "already-configured" ;;
+          *) kubectl patch deployment metrics-server -n kube-system --type=json \
+            -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]' ;;
+        esac
+      args:
+        executable: /bin/bash
+      register: metrics_tls
+      changed_when: "'patched' in metrics_tls.stdout"
+
+    - name: Wait for metrics-server rollout
+      ansible.builtin.command: kubectl rollout status deployment/metrics-server -n kube-system --timeout=180s
+      changed_when: false
+
+    - name: Verify resource metrics are available
+      ansible.builtin.command: kubectl top nodes
+      register: node_metrics
+      retries: 12
+      delay: 10
+      until: node_metrics.rc == 0
+      changed_when: false

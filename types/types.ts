@@ -1,25 +1,11 @@
-export type Stream = {
+export type ObservationKind = "land" | "sea";
+
+export type Observation = {
+    id: string;
+    kind: ObservationKind;
     animal: string;
-    url: string;
+    streamUrl: string;
+    observedAt: string;
 };
 
-export type ChatHistory = {
-    room: string
-    chatHistory: ChatMessage[];
-};
-
-export type ChatMessage = {
-    sender: string;
-    date: Date;
-    message: string;
-};
-
-export type SendMessage = {
-    room: string;
-    chatMessage: ChatMessage
-};
-
-export type PageData = {
-    stream: Stream;
-    chatHistory: ChatHistory;
-}
+export type CreateObservation = Omit<Observation, "id">;

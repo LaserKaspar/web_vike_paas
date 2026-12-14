@@ -1,0 +1,138 @@
+---
+- name: Configure the isolated NERDS VM bridge and HTTPS forwarding
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  become: true
+  vars:
+    pve_lan_ip: "{{ ansible_default_ipv4.address }}"
+
+  tasks:
+    - name: Create a private backup directory
+      ansible.builtin.file:
+        path: /root/nerds/backups
+        state: directory
+        mode: "0700"
+
+    - name: Create the private deployment settings directory
+      ansible.builtin.file:
+        path: /root/nerds/secrets
+        state: directory
+        mode: "0700"
+
+    - name: Record the Proxmox LAN address for the Traefik certificate
+      ansible.builtin.copy:
+        content: "{{ pve_lan_ip }}\n"
+        dest: /root/nerds/secrets/pve-lan-ip
+        mode: "0600"
+
+    - name: Back up the current Proxmox interface configuration
+      ansible.builtin.copy:
+        src: /etc/network/interfaces
+        dest: /root/nerds/backups/interfaces.before-nerds
+        remote_src: true
+        force: false
+        mode: "0600"
+
+    - name: Give vmbr1 the private lab address
+      ansible.builtin.lineinfile:
+        path: /etc/network/interfaces
+        regexp: "^iface vmbr1 inet .*$"
+        line: "iface vmbr1 inet static"
+        backup: true
+
+    - name: Add the vmbr1 address
+      ansible.builtin.lineinfile:
+        path: /etc/network/interfaces
+        regexp: "^\\s*address 10\\.10\\.10\\.1/24$"
+        line: "  address 10.10.10.1/24"
+        insertafter: "^iface vmbr1 inet static$"
+
+    - name: Enable IPv4 forwarding persistently
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/90-nerds-lab.conf
+        content: "net.ipv4.ip_forward=1\n"
+        mode: "0644"
+
+    - name: Add idempotent NAT and HTTPS forwarding rules
+      ansible.builtin.copy:
+        dest: /usr/local/sbin/nerds-lab-network
+        mode: "0750"
+        content: |
+          #!/bin/bash
+          set -eu
+          ensure_rule() {
+            local table="$1" chain="$2"
+            shift 2
+            iptables -t "$table" -C "$chain" "$@" 2>/dev/null || iptables -t "$table" -I "$chain" 1 "$@"
+          }
+          remove_rule() {
+            local table="$1" chain="$2"
+            shift 2
+            while iptables -t "$table" -C "$chain" "$@" 2>/dev/null; do
+              iptables -t "$table" -D "$chain" "$@"
+            done
+          }
+          case "${1:-start}" in
+            start)
+              sysctl -w net.ipv4.ip_forward=1 >/dev/null
+              ensure_rule nat POSTROUTING -s 10.10.10.0/24 -o vmbr0 -j MASQUERADE
+              ensure_rule filter FORWARD -i vmbr1 -o vmbr0 -s 10.10.10.0/24 -j ACCEPT
+              ensure_rule filter FORWARD -i vmbr0 -o vmbr1 -d 10.10.10.0/24 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+              ensure_rule nat PREROUTING -i vmbr0 -d {{ pve_lan_ip }}/32 -p tcp --dport 80 -j DNAT --to-destination 10.10.10.104:80
+              ensure_rule nat PREROUTING -i vmbr0 -d {{ pve_lan_ip }}/32 -p tcp --dport 443 -j DNAT --to-destination 10.10.10.104:443
+              ensure_rule filter FORWARD -i vmbr0 -o vmbr1 -d 10.10.10.104 -p tcp --dport 80 -j ACCEPT
+              ensure_rule filter FORWARD -i vmbr0 -o vmbr1 -d 10.10.10.104 -p tcp --dport 443 -j ACCEPT
+              ;;
+            stop)
+              remove_rule nat PREROUTING -i vmbr0 -d {{ pve_lan_ip }}/32 -p tcp --dport 80 -j DNAT --to-destination 10.10.10.104:80
+              remove_rule nat PREROUTING -i vmbr0 -d {{ pve_lan_ip }}/32 -p tcp --dport 443 -j DNAT --to-destination 10.10.10.104:443
+              remove_rule filter FORWARD -i vmbr0 -o vmbr1 -d 10.10.10.104 -p tcp --dport 80 -j ACCEPT
+              remove_rule filter FORWARD -i vmbr0 -o vmbr1 -d 10.10.10.104 -p tcp --dport 443 -j ACCEPT
+              remove_rule filter FORWARD -i vmbr0 -o vmbr1 -d 10.10.10.0/24 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+              remove_rule filter FORWARD -i vmbr1 -o vmbr0 -s 10.10.10.0/24 -j ACCEPT
+              remove_rule nat POSTROUTING -s 10.10.10.0/24 -o vmbr0 -j MASQUERADE
+              ;;
+            *)
+              echo "Usage: $0 start|stop" >&2
+              exit 2
+              ;;
+          esac
+
+    - name: Install the persistent network service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/nerds-lab-network.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=NERDS lab NAT and HTTPS forwarding
+          Wants=network-online.target
+          After=network-online.target
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/usr/local/sbin/nerds-lab-network start
+          ExecStop=/usr/local/sbin/nerds-lab-network stop
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Apply the private bridge address without reloading vmbr0
+      ansible.builtin.command: ip address replace 10.10.10.1/24 dev vmbr1
+      changed_when: false
+
+    - name: Ensure vmbr1 is up
+      ansible.builtin.command: ip link set vmbr1 up
+      changed_when: false
+
+    - name: Apply IPv4 forwarding
+      ansible.builtin.command: sysctl --system
+      changed_when: true
+
+    - name: Enable and start lab NAT
+      ansible.builtin.systemd:
+        name: nerds-lab-network.service
+        daemon_reload: true
+        enabled: true
+        state: restarted

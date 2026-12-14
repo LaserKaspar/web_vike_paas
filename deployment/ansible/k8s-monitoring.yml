@@ -1,0 +1,36 @@
+---
+- name: Record Kubernetes health and resource usage
+  hosts: nerds-k8s-cp1
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Collect nodes, pods, resource usage, and recent events
+      ansible.builtin.shell: |
+        set -eu
+        printf 'time=%s\n' "$(date --iso-8601=seconds)"
+        kubectl get nodes -o wide
+        kubectl get pods -A -o wide
+        kubectl top nodes
+        kubectl top pods -n nerds
+        kubectl get events -A --sort-by=lastTimestamp | tail -n 20
+      args:
+        executable: /bin/bash
+      register: cluster_health
+      changed_when: false
+
+    - name: Append the health snapshot to the control-plane log
+      ansible.builtin.lineinfile:
+        path: /var/log/nerds-k8s-health.log
+        create: true
+        mode: "0640"
+        line: "{{ cluster_health.stdout | replace('\n', ' | ') }}"
+        insertafter: EOF
+
+- name: Verify kubelet on all worker nodes
+  hosts: kubernetes_workers
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Confirm kubelet is active
+      ansible.builtin.command: systemctl is-active kubelet
+      changed_when: false

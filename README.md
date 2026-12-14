@@ -1,60 +1,42 @@
-Generated with [vike.dev/new](https://vike.dev/new) ([version 687](https://www.npmjs.com/package/create-vike/v/0.0.687)) using this command:
+# NERDS Wildlife Observation Log
 
-```sh
-npm create vike@latest --- --react --tailwindcss --mantine --express --docker
+A small server-rendered app for recording which animal appeared, when it was seen, and the live stream where it appeared. PostgreSQL stores the shared log, so entries remain consistent across Docker workers, Podman workers, and Kubernetes replicas.
+
+## Routes
+
+- `/` records and lists observations from both habitats.
+- `/land` records and lists land- and air-animal observations.
+- `/sea` records and lists sea-animal observations.
+- `GET /health` checks the database connection.
+- `GET /api/observations[?kind=land|sea]` returns the observation log.
+- `POST /api/observations` creates an observation with `kind`, `animal`, `streamUrl`, and `observedAt` fields.
+
+Set `APP_KIND=land` or `APP_KIND=sea` to restrict an instance to one habitat; use `all` for the combined application. `DATABASE_URL` is required at runtime.
+
+## Local development
+
+```powershell
+npm ci
+$env:DATABASE_URL = "postgres://user:password@localhost:5432/nerds"
+npm run dev
 ```
 
-## Contents
+The server creates the `observations` table and its index on startup.
 
-- [Vike](#vike)
-  - [Plus files](#plus-files)
-  - [Routing](#routing)
-  - [SSR](#ssr)
-  - [HTML Streaming](#html-streaming)
-- [Mantine](#mantine)
+## Docker
 
-## Vike
+Build and run the combined app:
 
-This app is ready to start. It's powered by [Vike](https://vike.dev) and [React](https://react.dev/learn).
+```powershell
+$env:DATABASE_URL = "postgres://user:password@db-host:5432/nerds"
+$env:APP_KIND = "all"
+docker compose up -d --build
+```
 
-### Plus files
+The app listens on port `8000`. Deploy the same image on each worker and keep the PostgreSQL connection string identical across them.
 
-[The + files are the interface](https://vike.dev/config) between Vike and your code.
+## Podman and Kubernetes
 
-- [`+config.ts`](https://vike.dev/settings) — Settings (e.g. `<title>`)
-- [`+Page.tsx`](https://vike.dev/Page) — The `<Page>` component
-- [`+data.ts`](https://vike.dev/data) — Fetching data (for your `<Page>` component)
-- [`+Layout.tsx`](https://vike.dev/Layout) — The `<Layout>` component (wraps your `<Page>` components)
-- [`+Head.tsx`](https://vike.dev/Head) - Sets `<head>` tags
-- [`/pages/_error/+Page.tsx`](https://vike.dev/error-page) — The error page (rendered when an error occurs)
-- [`+onPageTransitionStart.ts`](https://vike.dev/onPageTransitionStart) and `+onPageTransitionEnd.ts` — For page transition animations
+Task 2 runs the same image as two services per Podman worker: `APP_KIND=land` on port `8001` and `APP_KIND=sea` on port `8002`. Task 3 uses the same image in Kubernetes Deployments with `imagePullPolicy: Never`, a `nerds-db` Secret for the database URL, and health probes against `/health`.
 
-### Routing
-
-[Vike's built-in router](https://vike.dev/routing) lets you choose between:
-
-- [Filesystem Routing](https://vike.dev/filesystem-routing) (the URL of a page is determined based on where its `+Page.jsx` file is located on the filesystem)
-- [Route Strings](https://vike.dev/route-string)
-- [Route Functions](https://vike.dev/route-function)
-
-### SSR
-
-SSR is enabled by default. You can [disable it](https://vike.dev/ssr) for all or specific pages.
-
-### HTML Streaming
-
-You can [enable/disable HTML streaming](https://vike.dev/stream) for all or specific pages.
-
-## Mantine
-
-This is a boilerplate for Mantine based on the [Getting Started](https://mantine.dev/docs/getting-started/) guide.
-
-The following Packages are installed:
-
-- `@mantine/hooks` Hooks for state and UI management
-- `@mantine/core` Core components library: inputs, buttons, overlays, etc.
-
-If you add more packages, make sure to update the `layouts/Layout.tsx` file to include the required CSSs.
-
-The theme is defined in `layouts/theme.ts`.
-
+The lab topology, Ansible automation, Traefik routing, Kubernetes manifests, and cluster-monitoring routine are maintained under [`deployment/`](./deployment/).

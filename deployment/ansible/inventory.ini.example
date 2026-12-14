@@ -1,0 +1,38 @@
+[docker_base]
+nerds-base-docker ansible_host=10.10.10.106
+
+[plain_base]
+nerds-base ansible_host=10.10.10.105
+
+[database]
+nerds-database ansible_host=10.10.10.103
+
+[docs]
+nerds-docs ansible_host=10.10.10.102
+
+[traefik]
+nerds-traefik ansible_host=10.10.10.104
+
+[docker_workers]
+nerds-docker-107 ansible_host=10.10.10.107
+nerds-docker-108 ansible_host=10.10.10.108
+nerds-docker-109 ansible_host=10.10.10.109
+
+[podman_workers]
+nerds-podman-110 ansible_host=10.10.10.110
+nerds-podman-111 ansible_host=10.10.10.111
+nerds-podman-112 ansible_host=10.10.10.112
+
+[kubernetes_control_plane]
+nerds-k8s-cp1 ansible_host=10.10.10.113
+nerds-k8s-cp2 ansible_host=10.10.10.117
+
+[kubernetes_workers]
+nerds-k8s-w1 ansible_host=10.10.10.114
+nerds-k8s-w2 ansible_host=10.10.10.115
+nerds-k8s-w3 ansible_host=10.10.10.116
+
+[all:vars]
+ansible_user=root
+ansible_ssh_private_key_file=/root/.ssh/nerds-workers
+ansible_ssh_common_args=-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/root/.ssh/known_hosts_nerds

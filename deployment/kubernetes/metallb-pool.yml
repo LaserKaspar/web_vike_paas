@@ -1,0 +1,17 @@
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: nerds-pool
+  namespace: metallb-system
+spec:
+  addresses:
+    - 10.10.10.120-10.10.10.129
+---
+apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: nerds-lan
+  namespace: metallb-system
+spec:
+  ipAddressPools:
+    - nerds-pool

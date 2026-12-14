@@ -1,0 +1,14 @@
+[Unit]
+Description=NERDS {{ item.kind }} wildlife app
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+ExecStart=/usr/bin/podman run --replace --name nerds-{{ item.kind }} --env-file /opt/nerds/{{ item.kind }}.env -p {{ item.port }}:8000 localhost/nerds-wildlife:task1
+ExecStop=/usr/bin/podman stop --ignore --time 10 nerds-{{ item.kind }}
+
+[Install]
+WantedBy=multi-user.target

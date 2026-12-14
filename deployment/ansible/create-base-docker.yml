@@ -1,0 +1,146 @@
+---
+- name: Create and customize the Docker base VM
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+  vars:
+    state_dir: /root/nerds/state
+
+  tasks:
+    - name: Check whether VM 106 exists
+      ansible.builtin.command: qm status 106
+      register: docker_base_status
+      changed_when: false
+      failed_when: false
+
+    - name: Clone the plain Debian template
+      ansible.builtin.command: qm clone 101 106 --full 1 --name nerds-base-docker
+      when: docker_base_status.rc != 0
+
+    - name: Confirm VM 106 is stopped before customization
+      ansible.builtin.command: qm status 106
+      register: docker_base_status
+      changed_when: false
+
+    - name: Refuse to customize a running VM
+      ansible.builtin.assert:
+        that:
+          - 'docker_base_status.stdout == "status: stopped"'
+        fail_msg: "Stop VM 106 before customizing it."
+
+    - name: Configure Docker base VM resources
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "106"
+          - --name
+          - nerds-base-docker
+          - --cores
+          - "2"
+          - --memory
+          - "3072"
+          - --net0
+          - virtio,bridge=vmbr1,firewall=0
+          - --agent
+          - enabled=1
+          - --onboot
+          - "0"
+
+    - name: Create state directory
+      ansible.builtin.file:
+        path: "{{ state_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Customize Docker base IP and identities
+      ansible.builtin.template:
+        src: guest-network.sh.j2
+        dest: "{{ state_dir }}/guest-network-106.sh"
+        mode: "0700"
+      vars:
+        vm_ip: 10.10.10.106
+
+    - name: Inject SSH key and customize guest
+      ansible.builtin.command:
+        argv:
+          - virt-customize
+          - -a
+          - /dev/pve/vm-106-disk-0
+          - --hostname
+          - nerds-base-docker
+          - --ssh-inject
+          - root:file:/root/.ssh/nerds-workers.pub
+          - --run
+          - "{{ state_dir }}/guest-network-106.sh"
+      args:
+        creates: "{{ state_dir }}/docker-base-customized"
+
+    - name: Mark Docker base customized
+      ansible.builtin.file:
+        path: "{{ state_dir }}/docker-base-customized"
+        state: touch
+        mode: "0600"
+
+    - name: Start Docker base for package installation
+      ansible.builtin.command: qm start 106
+      when: 'docker_base_status.stdout == "status: stopped"'
+
+    - name: Wait for SSH on Docker base
+      ansible.builtin.wait_for:
+        host: 10.10.10.106
+        port: 22
+        timeout: 300
+
+- name: Install Docker on the Docker base VM
+  hosts: docker_base
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Disable installer-media apt entries
+      ansible.builtin.include_tasks: disable-cdrom-apt.yml
+
+    - name: Install Docker and VM utility packages
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-ce
+          - docker-ce-cli
+          - docker-compose-plugin
+          - git
+          - qemu-guest-agent
+        state: present
+        update_cache: true
+
+    - name: Enable Docker and guest agent
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop:
+        - docker
+        - qemu-guest-agent
+
+- name: Seal the Docker base template
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Stop Docker base
+      ansible.builtin.command: qm shutdown 106 --timeout 120
+      register: stop_docker_base
+      changed_when: stop_docker_base.rc == 0
+      failed_when: stop_docker_base.rc != 0 and "not running" not in stop_docker_base.stderr
+
+    - name: Convert Docker base to template
+      ansible.builtin.command: qm template 106
+      register: template_result
+      changed_when: template_result.rc == 0
+      failed_when:
+        - template_result.rc != 0
+        - "'already a template' not in template_result.stderr"

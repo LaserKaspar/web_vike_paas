@@ -1,0 +1,83 @@
+---
+- name: Configure Traefik as the HTTPS entry point
+  hosts: traefik
+  gather_facts: false
+  become: true
+  vars:
+    traefik_dir: /opt/nerds/traefik
+
+  tasks:
+    - name: Disable installer-media apt entries
+      ansible.builtin.include_tasks: disable-cdrom-apt.yml
+
+    - name: Ensure OpenSSL is installed
+      ansible.builtin.apt:
+        name: openssl
+        state: present
+        update_cache: true
+
+    - name: Create Traefik directories
+      ansible.builtin.file:
+        path: "{{ traefik_dir }}/certs"
+        state: directory
+        mode: "0750"
+
+    - name: Install Traefik static configuration
+      ansible.builtin.copy:
+        src: ../traefik/traefik.yml
+        dest: "{{ traefik_dir }}/traefik.yml"
+        mode: "0644"
+
+    - name: Install Traefik routes
+      ansible.builtin.copy:
+        src: ../traefik/dynamic.yml
+        dest: "{{ traefik_dir }}/dynamic.yml"
+        mode: "0644"
+
+    - name: Install Traefik Compose file
+      ansible.builtin.copy:
+        src: ../docker/traefik-compose.yml
+        dest: "{{ traefik_dir }}/docker-compose.yml"
+        mode: "0644"
+
+    - name: Create a self-signed HTTPS certificate for the lab
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - req
+          - -x509
+          - -nodes
+          - -days
+          - "825"
+          - -newkey
+          - rsa:2048
+          - -keyout
+          - "{{ traefik_dir }}/certs/tls.key"
+          - -out
+          - "{{ traefik_dir }}/certs/tls.crt"
+          - -subj
+          - /CN=nerds.local
+          - -addext
+          - "subjectAltName=IP:{{ lookup('ansible.builtin.file', '/root/nerds/secrets/pve-lan-ip') | trim }},IP:10.10.10.104,DNS:nerds.local"
+      args:
+        creates: "{{ traefik_dir }}/certs/tls.crt"
+
+    - name: Restrict certificate key permissions
+      ansible.builtin.file:
+        path: "{{ traefik_dir }}/certs/tls.key"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Start Traefik
+      ansible.builtin.command: docker compose up -d
+      args:
+        chdir: "{{ traefik_dir }}"
+      register: traefik_start
+      changed_when: true
+
+    - name: Wait for Traefik HTTPS
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: 443
+        timeout: 180

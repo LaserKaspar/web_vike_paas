@@ -1,0 +1,40 @@
+---
+- name: Use the Proxmox no-subscription repository
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+
+  tasks:
+    - name: Create a private apt source backup directory
+      ansible.builtin.file:
+        path: /root/nerds/backups/apt
+        state: directory
+        mode: "0700"
+
+    - name: Back up the current Proxmox repository files
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "/root/nerds/backups/apt/{{ item | basename }}.before-nerds"
+        remote_src: true
+        force: false
+        mode: "0600"
+      loop:
+        - /etc/apt/sources.list.d/pve-enterprise.list
+        - /etc/apt/sources.list.d/ceph.list
+
+    - name: Replace PVE enterprise repository with no-subscription
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/pve-enterprise.list
+        mode: "0644"
+        content: "deb http://download.proxmox.com/debian/pve bookworm pve-no-subscription\n"
+
+    - name: Disable unused Ceph enterprise repository
+      ansible.builtin.replace:
+        path: /etc/apt/sources.list.d/ceph.list
+        regexp: "^deb https://enterprise\\.proxmox\\.com/debian/ceph-[^ ]+ bookworm enterprise$"
+        replace: "# disabled: no Ceph cluster is used in this lab"
+
+    - name: Refresh package indexes
+      ansible.builtin.apt:
+        update_cache: true

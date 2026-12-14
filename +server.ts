@@ -1,10 +1,13 @@
 // server.ts (or wherever this file lives)
-import { sendMessageHandler } from "./server/send-message-handler";
-import { getMessagesHandler } from "./server/get-messages-handler";
+import {
+    createObservationHandler,
+    getObservationsHandler,
+    healthHandler,
+} from "./server/observation-handlers";
 import vike, { toFetchHandler } from "@vikejs/express";
 import express from "express";
 import type { Server } from "vike/types";
-import { initDb, shutdownDb } from "./server/db.server";
+import { initDb } from "./server/db.server";
 
 const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
@@ -27,8 +30,7 @@ function getHandler() {
         console.log("[req]", req.method, req.url);
         next();
     });
-    console.log("[server] handlers", typeof sendMessageHandler, typeof getMessagesHandler);
-    vike(app, [sendMessageHandler, getMessagesHandler]);
+    vike(app, [healthHandler, createObservationHandler, getObservationsHandler]);
 
     // Silently 404 requests that look like static assets
     // (source maps, favicons, robots.txt, images, etc.).
@@ -39,7 +41,7 @@ function getHandler() {
             return res.status(404).end();
         }
         next();
-    })
+    });
 
     const inner = toFetchHandler(app);
 

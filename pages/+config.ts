@@ -6,8 +6,8 @@ import vikeReact from "vike-react/config";
 
 const config: Config = {
   // https://vike.dev/head-tags
-  title: "My Vike App",
-  description: "Demo showcasing Vike",
+  title: "NERDS Wildlife Log",
+  description: "A shared log of wildlife observations from live streams",
 
   extends: [vikeReact],
 };

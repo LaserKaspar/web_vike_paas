@@ -1,0 +1,164 @@
+---
+- name: Create a Docker-free Debian base from VM 101
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+  vars:
+    state_dir: /root/nerds/state
+
+  tasks:
+    - name: Check whether plain base VM 105 exists
+      ansible.builtin.command: qm status 105
+      register: plain_base_status
+      changed_when: false
+      failed_when: false
+
+    - name: Clone VM 101 to create the plain base
+      ansible.builtin.command: qm clone 101 105 --full 1 --name nerds-base
+      when: plain_base_status.rc != 0
+
+    - name: Confirm plain base VM is stopped
+      ansible.builtin.command: qm status 105
+      register: plain_base_status
+      changed_when: false
+
+    - name: Refuse to customize a running plain base
+      ansible.builtin.assert:
+        that:
+          - 'plain_base_status.stdout == "status: stopped"'
+        fail_msg: "Stop VM 105 before customizing it."
+
+    - name: Configure plain base resources and network
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "105"
+          - --name
+          - nerds-base
+          - --cores
+          - "2"
+          - --memory
+          - "2048"
+          - --net0
+          - virtio,bridge=vmbr1,firewall=0
+          - --agent
+          - enabled=1
+          - --onboot
+          - "0"
+
+    - name: Create private state directory
+      ansible.builtin.file:
+        path: "{{ state_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Render plain base networking script
+      ansible.builtin.template:
+        src: guest-network.sh.j2
+        dest: "{{ state_dir }}/guest-network-105.sh"
+        mode: "0700"
+      vars:
+        vm_ip: 10.10.10.105
+
+    - name: Customize plain base IP and identities
+      ansible.builtin.command:
+        argv:
+          - virt-customize
+          - -a
+          - /dev/pve/vm-105-disk-0
+          - --hostname
+          - nerds-base
+          - --ssh-inject
+          - root:file:/root/.ssh/nerds-workers.pub
+          - --run
+          - "{{ state_dir }}/guest-network-105.sh"
+      args:
+        creates: "{{ state_dir }}/plain-base-customized"
+
+    - name: Mark plain base customized
+      ansible.builtin.file:
+        path: "{{ state_dir }}/plain-base-customized"
+        state: touch
+        mode: "0600"
+
+    - name: Start plain base for Docker removal
+      ansible.builtin.command: qm start 105
+      when: 'plain_base_status.stdout == "status: stopped"'
+
+    - name: Wait for SSH on plain base
+      ansible.builtin.wait_for:
+        host: 10.10.10.105
+        port: 22
+        timeout: 300
+
+- name: Remove Docker from the plain base
+  hosts: plain_base
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Disable installer-media apt entries
+      ansible.builtin.include_tasks: disable-cdrom-apt.yml
+
+    - name: Remove Docker CE and its container runtime
+      ansible.builtin.apt:
+        name:
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-ce
+          - docker-ce-cli
+          - docker-compose-plugin
+        state: absent
+        purge: true
+        update_cache: true
+
+    - name: Remove Docker apt source files from the plain base
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/apt/sources.list.d/docker.list
+        - /etc/apt/sources.list.d/docker.sources
+        - /etc/apt/keyrings/docker.asc
+
+    - name: Remove unused Docker state from the new clone
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /var/lib/docker
+        - /var/lib/containerd
+        - /etc/docker
+        - /etc/containerd
+
+    - name: Install guest agent and base utilities
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - qemu-guest-agent
+        state: present
+        update_cache: true
+
+    - name: Enable the guest agent
+      ansible.builtin.systemd:
+        name: qemu-guest-agent
+        enabled: true
+        state: started
+
+    - name: Verify that the plain base has no Docker binary
+      ansible.builtin.command: test ! -x /usr/bin/docker
+      changed_when: false
+
+- name: Seal the plain Debian template
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Stop plain base
+      ansible.builtin.command: qm shutdown 105 --timeout 120
+
+    - name: Convert plain base to template
+      ansible.builtin.command: qm template 105

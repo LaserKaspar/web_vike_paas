@@ -1,0 +1,24 @@
+---
+- name: Schedule the Kubernetes health playbook on Proxmox
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Ensure the monitoring playbook is available on Proxmox
+      ansible.builtin.stat:
+        path: /root/nerds/source/deployment/ansible/k8s-monitoring.yml
+      register: monitoring_playbook
+
+    - name: Require the deployment bundle before scheduling checks
+      ansible.builtin.assert:
+        that:
+          - monitoring_playbook.stat.exists
+        fail_msg: "Copy the deployment directory to /root/nerds/deployment before installing the cron job."
+
+    - name: Run the cluster monitoring playbook every ten minutes
+      ansible.builtin.cron:
+        name: NERDS Kubernetes health and resource monitoring
+        user: root
+        minute: "*/10"
+        job: "/usr/bin/ansible-playbook -i /root/nerds/source/deployment/ansible/inventory.ini.example /root/nerds/source/deployment/ansible/k8s-monitoring.yml >> /var/log/nerds-k8s-monitor-ansible.log 2>&1"

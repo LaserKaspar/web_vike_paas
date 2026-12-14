@@ -1,0 +1,101 @@
+---
+- name: Export the built Task 1 image to the Proxmox host
+  hosts: docker_workers
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Create the image archive on worker 107
+      ansible.builtin.shell: |
+        set -eu
+        mkdir -p /opt/nerds/artifacts
+        docker image save nerds-wildlife:task1 | gzip -c > /opt/nerds/artifacts/nerds-wildlife.tar.gz
+      args:
+        creates: /opt/nerds/artifacts/nerds-wildlife.tar.gz
+      when: inventory_hostname == "nerds-docker-107"
+
+    - name: Create private artifact directory on Proxmox
+      ansible.builtin.file:
+        path: /root/nerds/artifacts
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Fetch the image archive to Proxmox
+      ansible.builtin.fetch:
+        src: /opt/nerds/artifacts/nerds-wildlife.tar.gz
+        dest: /root/nerds/artifacts/nerds-wildlife.tar.gz
+        flat: true
+      when: inventory_hostname == "nerds-docker-107"
+
+- name: Deploy the app as two Podman services per worker
+  hosts: podman_workers
+  gather_facts: false
+  become: true
+  vars:
+    app_dir: /opt/nerds
+    apps:
+      - { kind: land, port: 8001 }
+      - { kind: sea, port: 8002 }
+  tasks:
+    - name: Disable installer-media apt entries
+      ansible.builtin.include_tasks: disable-cdrom-apt.yml
+
+    - name: Install Podman and guest agent
+      ansible.builtin.apt:
+        name:
+          - podman
+          - qemu-guest-agent
+        state: present
+        update_cache: true
+
+    - name: Start guest agent
+      ansible.builtin.systemd:
+        name: qemu-guest-agent
+        enabled: true
+        state: started
+
+    - name: Create application directories
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        mode: "0750"
+
+    - name: Copy the Task 1 image archive
+      ansible.builtin.copy:
+        src: /root/nerds/artifacts/nerds-wildlife.tar.gz
+        dest: "{{ app_dir }}/nerds-wildlife.tar.gz"
+        mode: "0644"
+
+    - name: Check if the image is already loaded
+      ansible.builtin.command: podman image exists localhost/nerds-wildlife:task1
+      register: podman_image
+      changed_when: false
+      failed_when: false
+
+    - name: Load the application image
+      ansible.builtin.command: podman load -i "{{ app_dir }}/nerds-wildlife.tar.gz"
+      when: podman_image.rc != 0
+
+    - name: Configure and enable both habitat services
+      ansible.builtin.include_tasks: deploy-podman-service.yml
+      loop: "{{ apps }}"
+      loop_control:
+        label: "{{ item.kind }}"
+
+    - name: Wait for both Podman app ports
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: "{{ item }}"
+        timeout: 180
+      loop:
+        - 8001
+        - 8002
+
+    - name: Check both Podman app health endpoints
+      ansible.builtin.uri:
+        url: "http://{{ ansible_host }}:{{ item }}/health"
+        status_code: 200
+      loop:
+        - 8001
+        - 8002

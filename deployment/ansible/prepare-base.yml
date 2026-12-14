@@ -1,0 +1,106 @@
+---
+- name: Prepare VM 101 as the clone source
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+  vars:
+    state_dir: /root/nerds/state
+
+  tasks:
+    - name: Create private key directory
+      ansible.builtin.file:
+        path: /root/.ssh
+        state: directory
+        mode: "0700"
+
+    - name: Create the guest provisioning key if absent
+      ansible.builtin.command:
+        argv:
+          - ssh-keygen
+          - -t
+          - ed25519
+          - -N
+          - ""
+          - -f
+          - /root/.ssh/nerds-workers
+      args:
+        creates: /root/.ssh/nerds-workers
+
+    - name: Read current base configuration
+      ansible.builtin.command: qm config 101
+      register: base_config
+      changed_when: false
+
+    - name: Confirm VM 101 is stopped
+      ansible.builtin.command: qm status 101
+      register: base_status
+      changed_when: false
+      when: "'template: 1' not in base_config.stdout"
+
+    - name: Refuse to customize a running base VM
+      ansible.builtin.assert:
+        that:
+          - 'base_status.stdout == "status: stopped"'
+        fail_msg: "Stop VM 101 before preparing it as the clone template."
+      when: "'template: 1' not in base_config.stdout"
+
+    - name: Create provisioning state directory
+      ansible.builtin.file:
+        path: "{{ state_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Configure base guest networking and unique identities
+      ansible.builtin.template:
+        src: guest-network.sh.j2
+        dest: "{{ state_dir }}/guest-network-101.sh"
+        mode: "0700"
+      vars:
+        vm_ip: 10.10.10.101
+      when: "'template: 1' not in base_config.stdout"
+
+    - name: Inject SSH key and set the base network
+      ansible.builtin.command:
+        argv:
+          - virt-customize
+          - -a
+          - /dev/pve/vm-101-disk-0
+          - --hostname
+          - nerds-base-docker-source
+          - --ssh-inject
+          - root:file:/root/.ssh/nerds-workers.pub
+          - --run
+          - "{{ state_dir }}/guest-network-101.sh"
+      args:
+        creates: "{{ state_dir }}/base-customized"
+      when: "'template: 1' not in base_config.stdout"
+
+    - name: Configure base VM resources and lab bridge
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "101"
+          - --name
+          - nerds-base-docker-source
+          - --cores
+          - "2"
+          - --memory
+          - "3072"
+          - --net0
+          - virtio,bridge=vmbr1,firewall=0
+          - --onboot
+          - "0"
+      when: "'template: 1' not in base_config.stdout"
+
+    - name: Mark base disk customized
+      ansible.builtin.file:
+        path: "{{ state_dir }}/base-customized"
+        state: touch
+        mode: "0600"
+      when: "'template: 1' not in base_config.stdout"
+
+    - name: Convert the prepared base to a Proxmox template
+      ansible.builtin.command: qm template 101
+      when: "'template: 1' not in base_config.stdout"

@@ -1,0 +1,23 @@
+---
+- name: Write the service environment file
+  ansible.builtin.copy:
+    content: |
+      DATABASE_URL={{ lookup('ansible.builtin.file', '/root/nerds/secrets/database-url') | trim }}
+      APP_KIND={{ item.kind }}
+      WORKER_NAME={{ inventory_hostname }}
+    dest: "/opt/nerds/{{ item.kind }}.env"
+    mode: "0600"
+  no_log: true
+
+- name: Install the systemd unit
+  ansible.builtin.template:
+    src: ../podman/nerds-app.service.j2
+    dest: "/etc/systemd/system/nerds-{{ item.kind }}.service"
+    mode: "0644"
+
+- name: Enable and start the service
+  ansible.builtin.systemd:
+    name: "nerds-{{ item.kind }}.service"
+    daemon_reload: true
+    enabled: true
+    state: restarted

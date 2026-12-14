@@ -1,0 +1,79 @@
+---
+- name: Import the app image into every Kubernetes node
+  hosts: kubernetes_control_plane:kubernetes_workers
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Create the image directory
+      ansible.builtin.file:
+        path: /opt/nerds
+        state: directory
+        mode: "0750"
+
+    - name: Copy the built image archive
+      ansible.builtin.copy:
+        src: /root/nerds/artifacts/nerds-wildlife.tar.gz
+        dest: /opt/nerds/nerds-wildlife.tar.gz
+        mode: "0644"
+
+    - name: Check whether the image is already imported
+      ansible.builtin.command: ctr -n k8s.io images list
+      register: imported_images
+      changed_when: false
+
+    - name: Import the app image into containerd
+      ansible.builtin.command: ctr -n k8s.io images import /opt/nerds/nerds-wildlife.tar.gz
+      when: "'nerds-wildlife:task1' not in imported_images.stdout"
+
+- name: Deploy both wildlife apps to Kubernetes
+  hosts: nerds-k8s-cp1
+  gather_facts: false
+  become: true
+  vars:
+    k8s_dir: /root/nerds/kubernetes
+  tasks:
+    - name: Copy wildlife app manifests
+      ansible.builtin.copy:
+        src: ../kubernetes/wildlife-app.yml
+        dest: "{{ k8s_dir }}/wildlife-app.yml"
+        mode: "0600"
+
+    - name: Create the app namespace
+      ansible.builtin.command: kubectl create namespace nerds --dry-run=client -o yaml
+      register: namespace_manifest
+      changed_when: false
+
+    - name: Apply the app namespace
+      ansible.builtin.shell: kubectl create namespace nerds --dry-run=client -o yaml | kubectl apply -f -
+      register: namespace_apply
+      changed_when: "'created' in namespace_apply.stdout or 'configured' in namespace_apply.stdout"
+
+    - name: Copy the database URL to a protected temporary file
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.file', '/root/nerds/secrets/database-url') | trim }}"
+        dest: "{{ k8s_dir }}/database-url"
+        mode: "0600"
+      no_log: true
+
+    - name: Create or update the Kubernetes database Secret
+      ansible.builtin.shell: |
+        kubectl create secret generic nerds-db \
+          --namespace=nerds \
+          --from-file=url={{ k8s_dir }}/database-url \
+          --dry-run=client -o yaml | kubectl apply -f -
+      register: secret_apply
+      changed_when: "'created' in secret_apply.stdout or 'configured' in secret_apply.stdout"
+      no_log: true
+
+    - name: Apply app Deployments, Services, and Ingress
+      ansible.builtin.command: kubectl apply -f "{{ k8s_dir }}/wildlife-app.yml"
+      register: app_apply
+      changed_when: "'created' in app_apply.stdout or 'configured' in app_apply.stdout"
+
+    - name: Wait for the land Deployment
+      ansible.builtin.command: kubectl rollout status deployment/nerds-land -n nerds --timeout=300s
+      changed_when: false
+
+    - name: Wait for the sea Deployment
+      ansible.builtin.command: kubectl rollout status deployment/nerds-sea -n nerds --timeout=300s
+      changed_when: false

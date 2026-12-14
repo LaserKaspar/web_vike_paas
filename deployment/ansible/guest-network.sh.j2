@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+cat > /etc/network/interfaces <<'EOF'
+source /etc/network/interfaces.d/*
+
+auto lo
+iface lo inet loopback
+
+auto ens18
+iface ens18 inet static
+    address {{ vm_ip }}
+    netmask 255.255.255.0
+    gateway 10.10.10.1
+    dns-nameservers 1.1.1.1 8.8.8.8
+EOF
+
+rm -f /etc/machine-id /var/lib/dbus/machine-id /var/lib/systemd/random-seed /etc/ssh/ssh_host_*
+systemd-machine-id-setup
+ln -sfn /etc/machine-id /var/lib/dbus/machine-id
+ssh-keygen -A
