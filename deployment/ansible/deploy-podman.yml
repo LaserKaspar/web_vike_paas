@@ -68,7 +68,7 @@
         mode: "0644"
 
     - name: Check if the image is already loaded
-      ansible.builtin.command: podman image exists localhost/nerds-wildlife:task1
+      ansible.builtin.command: podman image exists docker.io/library/nerds-wildlife:task1
       register: podman_image
       changed_when: false
       failed_when: false
