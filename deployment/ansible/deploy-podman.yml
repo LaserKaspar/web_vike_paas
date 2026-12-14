@@ -9,8 +9,6 @@
         set -eu
         mkdir -p /opt/nerds/artifacts
         docker image save nerds-wildlife:task1 | gzip -c > /opt/nerds/artifacts/nerds-wildlife.tar.gz
-      args:
-        creates: /opt/nerds/artifacts/nerds-wildlife.tar.gz
       when: inventory_hostname == "nerds-docker-107"
 
     - name: Create private artifact directory on Proxmox
@@ -67,15 +65,8 @@
         dest: "{{ app_dir }}/nerds-wildlife.tar.gz"
         mode: "0644"
 
-    - name: Check if the image is already loaded
-      ansible.builtin.command: podman image exists docker.io/library/nerds-wildlife:task1
-      register: podman_image
-      changed_when: false
-      failed_when: false
-
     - name: Load the application image
       ansible.builtin.command: podman load -i "{{ app_dir }}/nerds-wildlife.tar.gz"
-      when: podman_image.rc != 0
 
     - name: Configure and enable both habitat services
       ansible.builtin.include_tasks: deploy-podman-service.yml

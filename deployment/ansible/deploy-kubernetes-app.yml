@@ -16,20 +16,13 @@
         dest: /opt/nerds/nerds-wildlife.tar.gz
         mode: "0644"
 
-    - name: Check whether the image is already imported
-      ansible.builtin.command: ctr -n k8s.io images list
-      register: imported_images
-      changed_when: false
-
     - name: Decompress the image archive for containerd
       ansible.builtin.shell: gzip -dc /opt/nerds/nerds-wildlife.tar.gz > /opt/nerds/nerds-wildlife.tar
       args:
         creates: /opt/nerds/nerds-wildlife.tar
-      when: "'nerds-wildlife:task1' not in imported_images.stdout"
 
     - name: Import the app image into containerd
       ansible.builtin.command: ctr -n k8s.io images import /opt/nerds/nerds-wildlife.tar
-      when: "'nerds-wildlife:task1' not in imported_images.stdout"
 
     - name: Remove the temporary uncompressed image archive
       ansible.builtin.file:
@@ -80,6 +73,11 @@
       ansible.builtin.command: kubectl apply -f "{{ k8s_dir }}/wildlife-app.yml"
       register: app_apply
       changed_when: "'created' in app_apply.stdout or 'configured' in app_apply.stdout"
+
+    - name: Restart deployments to use the imported image
+      ansible.builtin.command: kubectl rollout restart deployment/nerds-land deployment/nerds-sea -n nerds
+      register: app_restart
+      changed_when: "'restarted' in app_restart.stdout"
 
     - name: Wait for the land Deployment
       ansible.builtin.command: kubectl rollout status deployment/nerds-land -n nerds --timeout=300s

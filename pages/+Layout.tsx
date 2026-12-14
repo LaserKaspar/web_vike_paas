@@ -2,6 +2,7 @@
 
 import "@mantine/core/styles.css";
 import logoUrl from "../assets/logo.svg";
+import { useEffect, useState } from "react";
 import type { MantineThemeOverride } from "@mantine/core";
 import { AppShell, Burger, createTheme, Group, Image, MantineProvider } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
@@ -14,6 +15,13 @@ const theme: MantineThemeOverride = createTheme({
 
 export default function Layout({ children }: { children: React.ReactNode }) {
     const [opened, { toggle }] = useDisclosure();
+    const [isKubernetes, setIsKubernetes] = useState(false);
+
+    useEffect(() => {
+        setIsKubernetes(window.location.pathname.startsWith("/k8s/"));
+    }, []);
+
+    const routePrefix = isKubernetes ? "/k8s" : "";
     return (
         <MantineProvider theme={theme}>
             <AppShell
@@ -24,16 +32,16 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 <AppShell.Header>
                     <Group h="100%" px="md">
                         <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" />
-                        <a href="/">
+                        <a href={isKubernetes ? "/k8s/land" : "/"}>
                             {" "}
                             <Image h={50} fit="contain" src={logoUrl} />{" "}
                         </a>
                     </Group>
                 </AppShell.Header>
                 <AppShell.Navbar p="md">
-                    <Link href="/" label="All observations" />
-                    <Link href="/land" label="Land and air" />
-                    <Link href="/sea" label="Sea" />
+                    {!isKubernetes && <Link href="/" label="All observations" />}
+                    <Link href={`${routePrefix}/land`} label="Land and air" />
+                    <Link href={`${routePrefix}/sea`} label="Sea" />
                 </AppShell.Navbar>
                 <AppShell.Main> {children} </AppShell.Main>
             </AppShell>

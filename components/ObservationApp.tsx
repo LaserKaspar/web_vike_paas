@@ -29,6 +29,11 @@ function displayDate(value: string): string {
     }).format(new Date(value));
 }
 
+function observationsApiPath(fixedKind?: ObservationKind): string {
+    if (!fixedKind) return "/api/observations";
+    return `${window.location.pathname.replace(/\/+$/, "")}/api/observations`;
+}
+
 export function ObservationApp({ fixedKind }: ObservationAppProps) {
     const [observations, setObservations] = useState<Observation[]>([]);
     const [kind, setKind] = useState<ObservationKind>(fixedKind ?? "land");
@@ -41,9 +46,10 @@ export function ObservationApp({ fixedKind }: ObservationAppProps) {
 
     useEffect(() => {
         const query = fixedKind ? `?kind=${fixedKind}` : "";
+        const apiPath = observationsApiPath(fixedKind);
         let active = true;
 
-        fetch(`/api/observations${query}`)
+        fetch(`${apiPath}${query}`)
             .then(async (response) => {
                 if (!response.ok) {
                     throw new Error(`Could not load observations (${response.status})`);
@@ -90,7 +96,7 @@ export function ObservationApp({ fixedKind }: ObservationAppProps) {
         };
 
         try {
-            const response = await fetch("/api/observations", {
+            const response = await fetch(observationsApiPath(fixedKind), {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(observation),

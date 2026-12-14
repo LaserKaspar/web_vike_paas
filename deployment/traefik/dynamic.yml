@@ -16,12 +16,30 @@ http:
       service: task2-land-service
       priority: 50
       tls: {}
+    task2-land-api:
+      rule: "PathPrefix(`/land/api/`) || Path(`/land/api`)"
+      entryPoints:
+        - websecure
+      middlewares:
+        - task2-land-api-strip
+      service: task2-land-service
+      priority: 60
+      tls: {}
     task2-sea:
       rule: "Path(`/sea`) || PathPrefix(`/sea/`)"
       entryPoints:
         - websecure
       service: task2-sea-service
       priority: 50
+      tls: {}
+    task2-sea-api:
+      rule: "PathPrefix(`/sea/api/`) || Path(`/sea/api`)"
+      entryPoints:
+        - websecure
+      middlewares:
+        - task2-sea-api-strip
+      service: task2-sea-service
+      priority: 60
       tls: {}
     task1:
       rule: "PathPrefix(`/`)"
@@ -36,6 +54,14 @@ http:
       stripPrefix:
         prefixes:
           - /k8s
+    task2-land-api-strip:
+      stripPrefix:
+        prefixes:
+          - /land
+    task2-sea-api-strip:
+      stripPrefix:
+        prefixes:
+          - /sea
 
   services:
     task1-service:

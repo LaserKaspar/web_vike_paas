@@ -51,11 +51,10 @@ for id in 102 103 104 107 108 109; do qm start "$id"; done
 ansible-playbook -i deployment/ansible/inventory.ini.example deployment/ansible/deploy-docker-stack.yml
 ansible-playbook -i deployment/ansible/inventory.ini.example deployment/ansible/deploy-traefik.yml
 
-# Task 2: leave worker 107 up to export the image, stop the other Docker workers
+# Task 2: leave worker 107 up for shared static assets, stop the other Docker workers
 for id in 108 109; do qm shutdown "$id"; done
 for id in 110 111 112; do qm start "$id"; done
 ansible-playbook -i deployment/ansible/inventory.ini.example --limit "nerds-docker-107,podman_workers" deployment/ansible/deploy-podman.yml
-qm shutdown 107
 
 # Task 3: stop Podman workers and docs, then start the Kubernetes nodes
 for id in 110 111 112; do qm shutdown "$id"; done
@@ -75,10 +74,22 @@ The host has four CPU threads and 15 GiB RAM. Docker, Podman, and Kubernetes are
 
 The app and cluster VMs are linked clones of the two Debian templates. The host's LVM-thin pool cannot fit full copies of every 32 GiB template disk; keeping template VMs 105 and 106 intact is required for linked-clone operation.
 
-The app is available on the Proxmox host's LAN address over HTTPS; the certificate is self-signed. `/land` and `/sea` are the Podman routes. `/k8s/land` and `/k8s/sea` are the Kubernetes routes. Keep only the route set being demonstrated active to avoid sending requests to stopped workers.
+The app is available on the Proxmox host's LAN address over HTTPS; the certificate is self-signed. `/land` and `/sea` are the Podman routes. `/k8s/land` and `/k8s/sea` are the Kubernetes routes. The habitat APIs follow their page prefixes, so each environment handles its own observation reads and writes. Keep Docker worker 107 running to serve the shared root page and root-relative Vike assets; Docker workers 108 and 109 can remain stopped while Task 2 or 3 is active.
 
 ## Kubernetes monitoring and failover
 
-The Ansible monitoring playbook records `kubectl get nodes`, `kubectl get pods`, `kubectl top nodes`, `kubectl top pods`, and recent events in `/var/log/nerds-k8s-health.log` on CP1. The playbook also checks kubelet on all workers; an Ansible cron entry runs it every ten minutes.
+The Ansible monitoring playbook records `kubectl get nodes`, `kubectl get pods`, `kubectl top nodes`, `kubectl top pods`, and recent events in `/var/log/nerds-k8s-health.log` on CP1. The playbook also checks kubelet on all workers; an Ansible cron entry runs it every ten minutes. Ansible output is appended on Proxmox to `/var/log/nerds-k8s-monitor-ansible.log`.
+
+Daily checks from the Proxmox host:
+
+```sh
+ansible -i deployment/ansible/inventory.ini.example nerds-k8s-cp1 -m shell -a 'kubectl get nodes -o wide; kubectl get pods -A -o wide'
+ansible -i deployment/ansible/inventory.ini.example nerds-k8s-cp1 -m shell -a 'kubectl top nodes; kubectl top pods -n nerds'
+ansible -i deployment/ansible/inventory.ini.example nerds-k8s-cp1 -m shell -a 'kubectl get ingress -n nerds; kubectl get events -A --sort-by=lastTimestamp | tail -n 20'
+ansible -i deployment/ansible/inventory.ini.example nerds-k8s-cp1 -m shell -a 'kubectl logs -n ingress-nginx deployment/ingress-nginx-controller --since=10m --tail=100'
+ansible -i deployment/ansible/inventory.ini.example kubernetes_workers -m shell -a 'journalctl -u kubelet --since=-10m --no-pager'
+```
+
+To extend the cluster, create a Debian 12 VM from template 105 on `vmbr1`, assign a unique unused address, enable SSH with the Proxmox worker key, and add the host under `kubernetes_workers` in the Ansible inventory. Run `provision-kubernetes.yml` again; existing nodes skip their join tasks while the new worker receives prerequisites and joins CP1. Confirm it appears `Ready` with `kubectl get nodes -o wide` before deploying workloads.
 
 The second control plane provides the requested failover exercise. The kubeadm endpoint is the fixed CP1 address `10.10.10.113:6443`, not a separate API load balancer; a CP1 outage therefore blocks API operations until it returns. The two-node stacked-etcd cluster also cannot retain etcd quorum with either control plane offline, so this is not full API/control-plane HA. During the test, verify that existing app pods and ingress continue serving, then restart CP1 and confirm the API becomes healthy again.
