@@ -11,6 +11,7 @@ import {
     Title,
 } from "@mantine/core";
 import type { CreateObservation, Observation, ObservationKind } from "../types/types";
+import { getTaskPrefix } from "./task-paths";
 
 type ObservationAppProps = {
     fixedKind?: ObservationKind;
@@ -30,8 +31,9 @@ function displayDate(value: string): string {
 }
 
 function observationsApiPath(fixedKind?: ObservationKind): string {
-    if (!fixedKind) return "/api/observations";
-    return `${window.location.pathname.replace(/\/+$/, "")}/api/observations`;
+    const taskPrefix = getTaskPrefix(window.location.pathname);
+    if (!fixedKind) return `${taskPrefix}/api/observations`;
+    return taskPrefix ? `${taskPrefix}/${fixedKind}/api/observations` : "/api/observations";
 }
 
 export function ObservationApp({ fixedKind }: ObservationAppProps) {

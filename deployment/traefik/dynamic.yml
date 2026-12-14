@@ -1,47 +1,110 @@
 http:
   routers:
-    task3:
-      rule: "Path(`/k8s`) || PathPrefix(`/k8s/`)"
+    task3-home:
+      rule: "Path(`/task-3`) || Path(`/task-3/`)"
       entryPoints:
         - websecure
       middlewares:
-        - task3-strip-prefix
+        - task3-home-redirect
+      service: task3-ingress
+      priority: 110
+      tls: {}
+    task3:
+      rule: "PathPrefix(`/task-3/`)"
+      entryPoints:
+        - websecure
+      middlewares:
+        - task3-prefix-strip
       service: task3-ingress
       priority: 100
       tls: {}
-    task2-land:
-      rule: "Path(`/land`) || PathPrefix(`/land/`)"
+
+    task2-home:
+      rule: "Path(`/task-2`) || Path(`/task-2/`)"
       entryPoints:
         - websecure
+      middlewares:
+        - task2-home-redirect
       service: task2-land-service
-      priority: 50
+      priority: 110
       tls: {}
     task2-land-api:
-      rule: "PathPrefix(`/land/api/`) || Path(`/land/api`)"
+      rule: "Path(`/task-2/land/api`) || PathPrefix(`/task-2/land/api/`)"
       entryPoints:
         - websecure
       middlewares:
+        - task2-prefix-strip
         - task2-land-api-strip
       service: task2-land-service
-      priority: 60
-      tls: {}
-    task2-sea:
-      rule: "Path(`/sea`) || PathPrefix(`/sea/`)"
-      entryPoints:
-        - websecure
-      service: task2-sea-service
-      priority: 50
+      priority: 90
       tls: {}
     task2-sea-api:
-      rule: "PathPrefix(`/sea/api/`) || Path(`/sea/api`)"
+      rule: "Path(`/task-2/sea/api`) || PathPrefix(`/task-2/sea/api/`)"
       entryPoints:
         - websecure
       middlewares:
+        - task2-prefix-strip
         - task2-sea-api-strip
       service: task2-sea-service
-      priority: 60
+      priority: 90
+      tls: {}
+    task2-land:
+      rule: "Path(`/task-2/land`) || PathPrefix(`/task-2/land/`)"
+      entryPoints:
+        - websecure
+      middlewares:
+        - task2-prefix-strip
+      service: task2-land-service
+      priority: 70
+      tls: {}
+    task2-sea:
+      rule: "Path(`/task-2/sea`) || PathPrefix(`/task-2/sea/`)"
+      entryPoints:
+        - websecure
+      middlewares:
+        - task2-prefix-strip
+      service: task2-sea-service
+      priority: 70
+      tls: {}
+
+    task1-land-api:
+      rule: "Path(`/task-1/land/api`) || PathPrefix(`/task-1/land/api/`)"
+      entryPoints:
+        - websecure
+      middlewares:
+        - task1-prefix-strip
+        - task1-land-api-strip
+      service: task1-service
+      priority: 90
+      tls: {}
+    task1-sea-api:
+      rule: "Path(`/task-1/sea/api`) || PathPrefix(`/task-1/sea/api/`)"
+      entryPoints:
+        - websecure
+      middlewares:
+        - task1-prefix-strip
+        - task1-sea-api-strip
+      service: task1-service
+      priority: 90
       tls: {}
     task1:
+      rule: "Path(`/task-1`) || PathPrefix(`/task-1/`)"
+      entryPoints:
+        - websecure
+      middlewares:
+        - task1-prefix-strip
+      service: task1-service
+      priority: 50
+      tls: {}
+
+    task-assets:
+      rule: "Path(`/assets`) || PathPrefix(`/assets/`)"
+      entryPoints:
+        - websecure
+      service: task-assets-service
+      priority: 80
+      tls: {}
+    task1-legacy:
       rule: "PathPrefix(`/`)"
       entryPoints:
         - websecure
@@ -50,10 +113,22 @@ http:
       tls: {}
 
   middlewares:
-    task3-strip-prefix:
+    task1-prefix-strip:
       stripPrefix:
         prefixes:
-          - /k8s
+          - /task-1
+    task1-land-api-strip:
+      stripPrefix:
+        prefixes:
+          - /land
+    task1-sea-api-strip:
+      stripPrefix:
+        prefixes:
+          - /sea
+    task2-prefix-strip:
+      stripPrefix:
+        prefixes:
+          - /task-2
     task2-land-api-strip:
       stripPrefix:
         prefixes:
@@ -62,6 +137,20 @@ http:
       stripPrefix:
         prefixes:
           - /sea
+    task3-prefix-strip:
+      stripPrefix:
+        prefixes:
+          - /task-3
+    task2-home-redirect:
+      redirectRegex:
+        regex: "^https?://([^/]+)/task-2/?$"
+        replacement: "https://${1}/task-2/land"
+        permanent: false
+    task3-home-redirect:
+      redirectRegex:
+        regex: "^https?://([^/]+)/task-3/?$"
+        replacement: "https://${1}/task-3/land"
+        permanent: false
 
   services:
     task1-service:
@@ -74,6 +163,14 @@ http:
           - url: http://10.10.10.107:8000
           - url: http://10.10.10.108:8000
           - url: http://10.10.10.109:8000
+    task-assets-service:
+      loadBalancer:
+        healthCheck:
+          path: /health
+          interval: 10s
+          timeout: 3s
+        servers:
+          - url: http://10.10.10.107:8000
     task2-land-service:
       loadBalancer:
         healthCheck:

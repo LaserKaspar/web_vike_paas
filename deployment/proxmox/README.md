@@ -1,5 +1,7 @@
 # Proxmox lab deployment
 
+See the repository [README](../../README.md) for the architecture diagram, component explanations, task URL map, container directories, and protected credential/key locations.
+
 The lab uses the existing Debian 12 base VM and keeps the Proxmox management bridge (`vmbr0`) unchanged. `vmbr1` is the isolated guest network, with the Proxmox host at `10.10.10.1/24` providing outbound NAT and forwarding HTTPS to the Traefik VM.
 
 | VM ID | Name | Address | Purpose |
@@ -51,7 +53,7 @@ for id in 102 103 104 107 108 109; do qm start "$id"; done
 ansible-playbook -i deployment/ansible/inventory.ini.example deployment/ansible/deploy-docker-stack.yml
 ansible-playbook -i deployment/ansible/inventory.ini.example deployment/ansible/deploy-traefik.yml
 
-# Task 2: leave worker 107 up for shared static assets, stop the other Docker workers
+# Task 2: leave worker 107 up for shared static assets and image export
 for id in 108 109; do qm shutdown "$id"; done
 for id in 110 111 112; do qm start "$id"; done
 ansible-playbook -i deployment/ansible/inventory.ini.example --limit "nerds-docker-107,podman_workers" deployment/ansible/deploy-podman.yml
@@ -74,7 +76,7 @@ The host has four CPU threads and 15 GiB RAM. Docker, Podman, and Kubernetes are
 
 The app and cluster VMs are linked clones of the two Debian templates. The host's LVM-thin pool cannot fit full copies of every 32 GiB template disk; keeping template VMs 105 and 106 intact is required for linked-clone operation.
 
-The app is available on the Proxmox host's LAN address over HTTPS; the certificate is self-signed. `/land` and `/sea` are the Podman routes. `/k8s/land` and `/k8s/sea` are the Kubernetes routes. The habitat APIs follow their page prefixes, so each environment handles its own observation reads and writes. Keep Docker worker 107 running to serve the shared root page and root-relative Vike assets; Docker workers 108 and 109 can remain stopped while Task 2 or 3 is active.
+The app is available at `https://192.168.68.153`; the certificate is self-signed. Traefik routes `/task-1/` to Docker, `/task-2/land` and `/task-2/sea` to the matching Podman service, and `/task-3/land` and `/task-3/sea` through MetalLB/ingress-nginx to Kubernetes. Habitat-specific API paths live below each habitat page path. `/assets/...` is served from Docker worker 107 because Vike emits root-relative static asset URLs. Keep worker 107 running during Task 2 or 3; Docker workers 108 and 109 may be stopped.
 
 ## Kubernetes monitoring and failover
 

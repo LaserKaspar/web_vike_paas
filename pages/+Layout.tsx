@@ -7,6 +7,7 @@ import type { MantineThemeOverride } from "@mantine/core";
 import { AppShell, Burger, createTheme, Group, Image, MantineProvider } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { Link } from "../components/Link";
+import { getTaskPrefix } from "../components/task-paths";
 
 const theme: MantineThemeOverride = createTheme({
     /** Put your mantine theme override here */
@@ -15,13 +16,13 @@ const theme: MantineThemeOverride = createTheme({
 
 export default function Layout({ children }: { children: React.ReactNode }) {
     const [opened, { toggle }] = useDisclosure();
-    const [isKubernetes, setIsKubernetes] = useState(false);
+    const [taskPrefix, setTaskPrefix] = useState("");
 
     useEffect(() => {
-        setIsKubernetes(window.location.pathname.startsWith("/k8s/"));
+        setTaskPrefix(getTaskPrefix(window.location.pathname));
     }, []);
 
-    const routePrefix = isKubernetes ? "/k8s" : "";
+    const homeHref = taskPrefix === "/task-1" ? `${taskPrefix}/` : taskPrefix ? `${taskPrefix}/land` : "/";
     return (
         <MantineProvider theme={theme}>
             <AppShell
@@ -32,16 +33,18 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 <AppShell.Header>
                     <Group h="100%" px="md">
                         <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" />
-                        <a href={isKubernetes ? "/k8s/land" : "/"}>
+                        <a href={homeHref} data-vike-reload>
                             {" "}
                             <Image h={50} fit="contain" src={logoUrl} />{" "}
                         </a>
                     </Group>
                 </AppShell.Header>
                 <AppShell.Navbar p="md">
-                    {!isKubernetes && <Link href="/" label="All observations" />}
-                    <Link href={`${routePrefix}/land`} label="Land and air" />
-                    <Link href={`${routePrefix}/sea`} label="Sea" />
+                    {(!taskPrefix || taskPrefix === "/task-1") && (
+                        <Link href={taskPrefix ? `${taskPrefix}/` : "/"} label="All observations" />
+                    )}
+                    <Link href={`${taskPrefix}/land`} label="Land and air" />
+                    <Link href={`${taskPrefix}/sea`} label="Sea" />
                 </AppShell.Navbar>
                 <AppShell.Main> {children} </AppShell.Main>
             </AppShell>
