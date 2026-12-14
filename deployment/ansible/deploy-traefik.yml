@@ -69,8 +69,8 @@
         group: root
         mode: "0600"
 
-    - name: Start Traefik
-      ansible.builtin.command: docker compose up -d
+    - name: Start Traefik with the current configuration
+      ansible.builtin.command: docker compose up -d --force-recreate
       args:
         chdir: "{{ traefik_dir }}"
       register: traefik_start
