@@ -17,9 +17,9 @@
       - { id: 111, name: nerds-podman-111, template: 105, cores: 2, memory: 2048, tags: "task2;podman;worker" }
       - { id: 112, name: nerds-podman-112, template: 105, cores: 2, memory: 2048, tags: "task2;podman;worker" }
       - { id: 113, name: nerds-k8s-cp1, template: 105, cores: 2, memory: 2048, tags: "task3;k8s;control-plane" }
-      - { id: 114, name: nerds-k8s-w1, template: 105, cores: 2, memory: 1536, tags: "task3;k8s;worker" }
-      - { id: 115, name: nerds-k8s-w2, template: 105, cores: 2, memory: 1536, tags: "task3;k8s;worker" }
-      - { id: 116, name: nerds-k8s-w3, template: 105, cores: 2, memory: 1536, tags: "task3;k8s;worker" }
+      - { id: 114, name: nerds-k8s-w1, template: 105, cores: 2, memory: 2048, tags: "task3;k8s;worker" }
+      - { id: 115, name: nerds-k8s-w2, template: 105, cores: 2, memory: 2048, tags: "task3;k8s;worker" }
+      - { id: 116, name: nerds-k8s-w3, template: 105, cores: 2, memory: 2048, tags: "task3;k8s;worker" }
       - { id: 117, name: nerds-k8s-cp2, template: 105, cores: 2, memory: 2048, tags: "task3;k8s;control-plane" }
 
   tasks:

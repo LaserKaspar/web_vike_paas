@@ -25,7 +25,7 @@ Run the Ansible playbooks from the Proxmox host as root. The host needs `ansible
 ```sh
 ansible-playbook -i localhost, deployment/ansible/configure-proxmox-apt.yml
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y ansible-core libguestfs-tools
+DEBIAN_FRONTEND=noninteractive apt-get install -y ansible-core libguestfs-tools git
 mkdir -p /root/nerds
 git clone https://github.com/LaserKaspar/web_vike_paas.git /root/nerds/source
 install -d -m 0700 /root/nerds/secrets
@@ -57,8 +57,9 @@ for id in 110 111 112; do qm start "$id"; done
 ansible-playbook -i deployment/ansible/inventory.ini.example --limit "nerds-docker-107,podman_workers" deployment/ansible/deploy-podman.yml
 qm shutdown 107
 
-# Task 3: stop Podman workers, then start the Kubernetes nodes
+# Task 3: stop Podman workers and docs, then start the Kubernetes nodes
 for id in 110 111 112; do qm shutdown "$id"; done
+qm shutdown 102
 for id in 113 114 115 116 117; do qm start "$id"; done
 ansible-playbook -i deployment/ansible/inventory.ini.example deployment/ansible/provision-kubernetes.yml
 ansible-playbook -i deployment/ansible/inventory.ini.example deployment/ansible/deploy-kubernetes-addons.yml
@@ -70,7 +71,7 @@ Export the Docker image to `/root/nerds/artifacts/nerds-wildlife.tar.gz` before 
 
 ## Resource policy
 
-The host has four CPU threads and 15 GiB RAM. Docker, Podman, and Kubernetes are provisioned as separate environments, but only one application environment should be active at a time. The Kubernetes control planes use 2 GiB and workers 1.5 GiB each; application VMs use 2 GiB or less. This leaves capacity for the shared database, documentation server, and Proxmox itself.
+The host has four CPU threads and 15 GiB RAM. Docker, Podman, and Kubernetes are provisioned as separate environments, but only one application environment should be active at a time. The Kubernetes nodes use 2 GiB each to meet kubeadm's memory requirement; application VMs use 2 GiB or less. Stop the documentation VM while the Kubernetes cluster is active to leave sufficient memory for Proxmox.
 
 The app and cluster VMs are linked clones of the two Debian templates. The host's LVM-thin pool cannot fit full copies of every 32 GiB template disk; keeping template VMs 105 and 106 intact is required for linked-clone operation.
 

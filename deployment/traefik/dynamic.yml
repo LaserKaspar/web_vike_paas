@@ -72,4 +72,3 @@ http:
       loadBalancer:
         servers:
           - url: http://10.10.10.120:80
-      passHostHeader: false

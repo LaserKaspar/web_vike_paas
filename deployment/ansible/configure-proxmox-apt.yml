@@ -38,3 +38,8 @@
     - name: Refresh package indexes
       ansible.builtin.apt:
         update_cache: true
+
+    - name: Install Git for the public source checkout
+      ansible.builtin.apt:
+        name: git
+        state: present
